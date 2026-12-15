@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "onebase": "file:../onebase"
+    "onebase": "github:abdullah-bl/onebase#70a288a85dc3747d3ee5ff56ac21623ccbb4d43d"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

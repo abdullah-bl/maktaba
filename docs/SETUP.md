@@ -21,7 +21,7 @@ model server, `tests/fakes/` has a fake worker and a fake model.
 ## Requirements
 
 - Linux or macOS. Bun 1.4+ (`curl -fsSL https://bun.sh/install | bash`).
-- onebase CLI 0.3+: `bun add github:abdullah-bl/onebase` (already in `package.json` as `file:../onebase`).
+- onebase: installed by `bun install` from GitHub (`package.json` pins `github:abdullah-bl/onebase` to a tested commit; bump the hash to upgrade).
 - Python 3.12–3.13 and [uv](https://docs.astral.sh/uv/) for the worker.
 - An NVIDIA GPU with CUDA 13 for the worker models (CPU works for small embedders only; scan OCR needs the GPU
   or a vLLM server).
