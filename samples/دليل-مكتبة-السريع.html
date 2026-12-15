@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>دليل مكتبة السريع</title>
+<style>
+body{font-family:"IBM Plex Sans Arabic",sans-serif;max-width:760px;margin:40px auto;padding:0 24px;line-height:1.9;color:#141414;background:#fff}
+h1{font-family:Amiri,serif;font-size:30px} h2{font-size:20px;margin-top:32px;border-bottom:1px solid #ddd;padding-bottom:4px}
+table{border-collapse:collapse;width:100%;margin:16px 0} td,th{border:1px solid #bbb;padding:6px 10px;text-align:right}
+code{font-family:monospace;background:#f4f4f4;padding:1px 5px;border-radius:4px;unicode-bidi:plaintext}
+kbd{background:#eee;border:1px solid #ccc;border-radius:4px;padding:1px 6px}
+</style></head><body>
+<h1>دليل مكتبة السريع</h1>
+<p>هذا دليل مختصر لاستخدام تطبيق <strong>مكتبة</strong>: مكتبة رقمية محلية تقرأ مستنداتك وتجيب عن أسئلتك بالعربية.</p>
+
+<h2>١. إضافة المستندات</h2>
+<p>أضف المستندات بإحدى ثلاث طرق:</p>
+<ul>
+<li><strong>السحب والإفلات:</strong> اسحب الملفات إلى نافذة المكتبة. الصيغ المدعومة: PDF وDOCX وPPTX وXLSX وHTML وMarkdown والصور.</li>
+<li><strong>المجلد المراقَب:</strong> ضع الملفات في مجلد المكتبة على جهازك وسيكتشفها التطبيق تلقائيًا خلال دقيقة.</li>
+<li><strong>ملاحظة سريعة:</strong> الصق نصًا مباشرة من صفحة «جديد»، أو أعطِ التطبيق رابط ملف.</li>
+</ul>
+<p>يمكنك نسخ المستند إلى أكثر من مجموعة، ويمكن للمجموعة أن تُشارَك مع أعضاء آخرين بصلاحية «قارئ» أو «محرر».</p>
+
+<h2>٢. البحث</h2>
+<p>اكتب سؤالك بلغتك الطبيعية. يجمع البحث بين ثلاثة نماذج تضمين مع المطابقة اللفظية، ثم يعيد ترتيب النتائج بموديل مُعاد الترتيب.</p>
+<table>
+<tr><th>أكتب</th><th>النتيجة</th></tr>
+<tr><td><code>تعريف العصبية عند ابن خلدون</code></td><td>مقاطع تتحدث عن مفهوم العصبية</td></tr>
+<tr><td><code>"أي ظلم" (مع علامات التنصيص)</code></td><td>مطابقة حرفية للعبارة كما هي</td></tr>
+<tr><td><code>الرياض population</code></td><td>يبحث في المستندات العربية والإنجليزية معًا</td></tr>
+</table>
+<table>
+<tr><th>الاختصار</th><th>الوظيفة</th></tr>
+<tr><td><kbd>/</kbd></td><td>الانتقال إلى حقل البحث</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>فتح أول نتيجة</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>إغلاق اللوحة الحالية</td></tr>
+</table>
+
+<h2>٣. السؤال والتقارير</h2>
+<p>من صفحة «اسأل» اكتب سؤالك؛ يجيب المساعد بخطوات معتمدًا على البحث في مكتبتك، ويُرفق كل Claim بمرجع <code>[١]</code> يفتح المقطع الأصلي. إذا لم يجد دليلًا في مكتبتك قال ذلك صراحة.</p>
+<p>من قائمة «تقارير» اختر موضوعًا ومدى، وسيتولى التطبيق توليد تقرير منظم إلى أقسام قابلة للتصدير بصيغة Markdown أو HTML.</p>
+
+<h2>٤. شبكة المعرفة</h2>
+<p>تُظهر صفحة «الشبكة» كيف ترتبط المستندات: تشابهًا في المضمون، أو اقتباسًا، أو ذكرًا لشخصيات ومؤسسات وأماكن مشتركة. اختر مستندًا لتشاهد روابطه ثم انقر على رابط للانتقال إلى موضع الاقتباس.</p>
+
+<h2>٥. للوكلاء البرمجيين (MCP)</h2>
+<p>يفضل الوكلاء استخدام خادم <code>MCP</code> بـStreamable HTTP. أنشئ مفتاح واجهة برمجة من صفحة الإعدادات ثم:</p>
+<pre style="direction:ltr;text-align:left;background:#f6f6f6;padding:12px;border-radius:6px;unicode-bidi:plaintext">{
+  "mcpServers": {
+    "maktaba": {
+      "type": "http",
+      "url": "http://127.0.0.1:8791/mcp",
+      "headers": { "Authorization": "Bearer &lt;مفتاح الواجهة&gt;" }
+    }
+  }
+}</pre>
+<p>من أهم الأدوات المتاحة: <code>search_library</code> للبحث، و<code>read_document</code> لقراءة مستند، و<code>ask_library</code> لطرح سؤال، و<code>list_collections</code> و<code>list_documents</code> للاستكشاف.</p>
+</body></html>

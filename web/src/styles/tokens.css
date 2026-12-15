@@ -1,0 +1,84 @@
+/*
+ * Design tokens — the only place raw colours, sizes and durations are written.
+ * Direction: paper and ink. A warm paper ground, warm near-black ink, 1px hairlines
+ * instead of shadows, and one accent: deep green.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Paper — the ground and its two neighbours */
+  --paper: #f6f2ea;
+  --paper-raised: #fcfaf5;
+  --paper-sunken: #eee8dc;
+  --paper-deep: #e6dfd0;
+
+  /* Ink — warm near-blacks, each step still readable on paper */
+  --ink: #211d19;
+  --ink-2: #48413a;
+  --ink-3: #6a6157;
+  --ink-4: #8c8276;
+  --rule: rgba(33, 29, 25, 0.16);
+  --rule-strong: rgba(33, 29, 25, 0.42);
+
+  /* One accent */
+  --green: #1c6b47;
+  --green-deep: #134f35;
+  --green-wash: rgba(28, 107, 71, 0.09);
+  --green-wash-strong: rgba(28, 107, 71, 0.18);
+
+  /* Functional colour — meaning only, never decoration */
+  --marker: #f9e38b;
+  --marker-soft: #fbefbd;
+  --amber: #7d5300;
+  --amber-wash: #f7e9c9;
+  --red: #a5301c;
+  --red-wash: #f6e1da;
+
+  /* Type */
+  --font-ui: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+  --font-read: "Amiri", "IBM Plex Sans Arabic", "Noto Naskh Arabic", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --t-12: 0.75rem;
+  --t-13: 0.8125rem;
+  --t-14: 0.875rem;
+  --t-16: 1rem;
+  --t-20: 1.25rem;
+  --t-24: 1.5rem;
+  --t-32: 2rem;
+  --t-44: 2.75rem;
+
+  /* Space */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+
+  /* Shape */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* Layout */
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 64px;
+  --content-max: 1180px;
+  --read-max: 720px;
+  --nav-h: 64px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}

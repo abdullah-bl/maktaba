@@ -1,0 +1,110 @@
+{
+  "$comment": "Maktaba worker model registry (docs/WORKER_API.md §1): slug -> HF repo. The slugs are the API contract; the repos are not. config.py carries the same defaults and this file overrides them by id.",
+  "models": [
+    {
+      "id": "embeddinggemma",
+      "kind": "embed",
+      "label": "EmbeddingGemma 300M",
+      "repo": "google/embeddinggemma-300m",
+      "dimensions": 768,
+      "maxTokens": 2048,
+      "langs": [
+        "ar",
+        "en",
+        "multilingual"
+      ],
+      "default": true,
+      "prompts": {
+        "query": "task: search result | query: ",
+        "document": "title: none | text: "
+      },
+      "stPromptNames": {
+        "query": "Retrieval-query",
+        "document": "Retrieval-document"
+      },
+      "backend": "safetensors",
+      "notes": "Prompts are mandatory: without them Arabic retrieval collapses."
+    },
+    {
+      "id": "bge-m3",
+      "kind": "embed",
+      "label": "BGE-M3",
+      "repo": "BAAI/bge-m3",
+      "dimensions": 1024,
+      "maxTokens": 8192,
+      "langs": [
+        "ar",
+        "en",
+        "multilingual"
+      ],
+      "default": true,
+      "prompts": {
+        "query": "",
+        "document": ""
+      },
+      "backend": "safetensors"
+    },
+    {
+      "id": "qwen3-embedding-4b",
+      "kind": "embed",
+      "label": "Qwen3 Embedding 4B",
+      "repo": "Qwen/Qwen3-Embedding-4B",
+      "dimensions": 2560,
+      "maxTokens": 8192,
+      "langs": [
+        "ar",
+        "en",
+        "multilingual"
+      ],
+      "default": false,
+      "prompts": {
+        "query": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
+        "document": ""
+      },
+      "backend": "safetensors"
+    },
+    {
+      "id": "multilingual-e5-small",
+      "kind": "embed",
+      "label": "Multilingual E5 small",
+      "repo": "intfloat/multilingual-e5-small",
+      "dimensions": 384,
+      "maxTokens": 512,
+      "langs": [
+        "ar",
+        "en",
+        "multilingual"
+      ],
+      "default": false,
+      "prompts": {
+        "query": "query: ",
+        "document": "passage: "
+      },
+      "backend": "safetensors"
+    },
+    {
+      "id": "qwen3-reranker-0.6b",
+      "kind": "rerank",
+      "label": "Qwen3 Reranker 0.6B",
+      "repo": "Qwen/Qwen3-Reranker-0.6B",
+      "maxTokens": 2048,
+      "default": true,
+      "backend": "safetensors"
+    },
+    {
+      "id": "granite-docling-v2-2b",
+      "kind": "ocr",
+      "label": "Granite Docling V2 2B",
+      "repo": "ibm-granite/granite-docling-v2-2b",
+      "maxTokens": 16384,
+      "langs": [
+        "ar",
+        "en",
+        "multilingual"
+      ],
+      "default": true,
+      "backend": "safetensors",
+      "notes": "Page-image OCR for pages without a text layer only (docs/eval/granite-docling-v2-2b.md)."
+    }
+  ]
+}

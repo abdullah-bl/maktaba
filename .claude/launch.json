@@ -1,0 +1,56 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "maktaba-mock",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "--watch",
+        ".mock/server.ts"
+      ],
+      "port": 8797
+    },
+    {
+      "name": "maktaba-web",
+      "runtimeExecutable": "bunx",
+      "runtimeArgs": [
+        "--bun",
+        "vite",
+        "web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "maktaba-web-real",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "MAKTABA_BACKEND=http://127.0.0.1:8791",
+        "bunx",
+        "--bun",
+        "vite",
+        "web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5174",
+        "--strictPort",
+        "--bypass-lock"
+      ],
+      "port": 5174
+    }
+  ]
+}

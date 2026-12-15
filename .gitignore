@@ -1,0 +1,25 @@
+# build output of web/ (served by onebase at /)
+/public/
+# generated onebase api
+/**/_generated/
+# deps
+node_modules/
+# local data & secrets
+/data/
+.env
+.env.*
+!.env.example
+# throwaway mock backend (frontend foundation wave)
+/.mock/
+# worker venv is external (~/.sandbox/venvs/maktaba-worker)
+worker/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# logs, screenshots, temp
+/.logs/
+/docs/screenshots/
+*.log
+.DS_Store
+# onebase's default data dir (ONEBASE_DATA)
+/onebase_data/

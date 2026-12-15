@@ -1,0 +1,56 @@
+[project]
+name = "maktaba-worker"
+version = "0.1.0"
+description = "Maktaba model worker: Docling v2 parsing, Arabic-first embeddings, reranking (127.0.0.1:8796)"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = { text = "Proprietary" }
+dependencies = [
+    "docling==2.159.0",
+    # standard format + model extras ship with the `docling` meta package; these add the OCR engines
+    "docling-slim[feat-ocr-easyocr,feat-ocr-rapidocr-onnx]==2.159.0",
+    "torch>=2.11,<2.12",
+    "torchvision>=0.26,<0.27",
+    "transformers>=5.23,<6",          # 5.23: first release with Granite Docling V2 (vlm_ocr.py)
+    "accelerate>=1.2,<2",
+    "sentence-transformers>=5.2,<7",
+    "fastapi>=0.120,<1",
+    "uvicorn>=0.35,<1",
+    "python-multipart>=0.0.20",
+    "pillow>=11",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.28",
+    "pypdf>=5",
+    "pymupdf>=1.26",
+    "arabic-reshaper>=3",
+    "python-bidi>=0.6",
+    "reportlab>=4",
+    "weasyprint>=66",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maktaba_worker"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130" }]
+torchvision = [{ index = "pytorch-cu130" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "gpu: needs the GPU and loaded models (deselected by default; run with -m gpu)",
+]
