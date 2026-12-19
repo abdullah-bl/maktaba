@@ -1,7 +1,6 @@
 /* The one component family: buttons, chips, notices, dialogs, icons (UI_SPEC §8 "one system"). */
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { errorText, isProcessing, kindLabel, STATUS_LABEL } from "../lib/format";
-import type { DocStatus } from "../lib/types";
+import { errorText } from "../lib/format";
 
 /* ------------------------------------------------------------------ icons */
 
@@ -20,8 +19,8 @@ const PATHS: Record<string, string> = {
   note: "M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h5",
   folder: "M3 6h6l2 2h10v11H3z",
   x: "M6 6l12 12M18 6 6 18",
-  back: "M10 6l6 6-6 6",
-  forward: "M14 6l-6 6 6 6",
+  back: "M14 6l-6 6 6 6",
+  forward: "M10 6l6 6-6 6",
   down: "M6 9l6 6 6-6",
   stop: "M7 7h10v10H7z",
   send: "M20 12 4 5l3 7-3 7zM7 12h13",
@@ -39,6 +38,20 @@ const PATHS: Record<string, string> = {
   thumbUp: "M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2 3l-.7 3H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7",
   thumbDown: "M7 13V4H4v9zM7 13l4 7c1.5 0 2.5-1 2-3l-.7-3H19a2 2 0 0 0 2-2.3l-1.2-6A2 2 0 0 0 17.8 4H7",
   copy: "M8 8h11v12H8zM5 16V4h11",
+  map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
+  db: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3ZM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  api: "M8 6 3 12l5 6M16 6l5 6-5 6M14 4l-4 16",
+  source: "M4 5h16v5H4zM4 14h16v5H4zM7 7.5h.01M7 16.5h.01",
+  table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
+  tag: "M3 12V4h8l10 10-8 8zM7.5 8.5h.01",
+  agent: "M8 3h8M12 3v3M5 8h14v10H5zM9 12h.01M15 12h.01M9 15.5h6M3 11v4M21 11v4",
+  play: "M7 4v16l13-8z",
+  pause: "M7 5h4v14H7zM13 5h4v14h-4z",
+  clock: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z",
+  filter: "M4 5h16l-6 8v6l-4-2v-4z",
+  sort: "M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  key: "M14 10a4 4 0 1 0-3.5 4L12 15.5V18h2.5v2.5H17V18l-2.5-2.5A4 4 0 0 0 14 10ZM9 9h.01",
 };
 /** Icons that point somewhere get mirrored in RTL (UI_SPEC §4.3); the rest never do. */
 const DIRECTIONAL = new Set(["back", "forward", "send"]);
@@ -101,18 +114,71 @@ export const Spinner = () => <span className="spinner" aria-hidden="true" />;
 
 /* ------------------------------------------------------- status and notices */
 
-export function StatusChip({ status, error }: { status: DocStatus; error?: string | null }) {
-  if (status === "ready") return null;
-  const cls = status === "error" ? "status status-error" : "status status-busy";
+/** A status pill: tone carries meaning only (ok green, busy amber + pulse, warn amber, error red, quiet neutral). */
+export function Status({ tone, children, title }: { tone: "ok" | "busy" | "warn" | "error" | "quiet"; children: ReactNode; title?: string }) {
   return (
-    <span className={cls} title={status === "error" ? error ?? undefined : STATUS_LABEL[status]}>
-      {isProcessing(status) && <span className="pulse-dot" aria-hidden="true" />}
-      {status === "error" ? "تعذّر" : "جارٍ المعالجة…"}
+    <span className={`status status-${tone}`} title={title}>
+      {tone === "busy" && <span className="pulse-dot" aria-hidden="true" />}
+      {children}
     </span>
   );
 }
 
-export const KindBadge = ({ kind }: { kind: string }) => <span className="kind-badge">{kindLabel(kind)}</span>;
+/** Copies text to the clipboard, with a visible "copied" state. */
+export function CopyButton({ text, label = "انسخ" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const t = document.createElement("textarea");
+      t.value = text;
+      document.body.append(t);
+      t.select();
+      document.execCommand("copy");
+      t.remove();
+    }
+    setDone(true);
+    window.setTimeout(() => setDone(false), 1800);
+  };
+  return (
+    <Button size="sm" variant="secondary" icon={done ? "check" : "copy"} onClick={() => void copy()} aria-live="polite">
+      {done ? "نُسخ" : label}
+    </Button>
+  );
+}
+
+/** A command line set LTR in mono, with a copy button. */
+export function CodeLine({ code, label }: { code: string; label?: string }) {
+  return (
+    <div className="code-line">
+      <code dir="ltr">{code}</code>
+      <CopyButton text={code} label={label} />
+    </div>
+  );
+}
+
+/** A thin proportion bar (embedding coverage, score). */
+export function Meter({ value, tone = "ok", label }: { value: number; tone?: "ok" | "busy" | "error"; label?: string }) {
+  const v = Math.max(0, Math.min(1, value));
+  return (
+    <span className={`meter meter-${tone}`} role="img" aria-label={label}>
+      <span style={{ inlineSize: `${v * 100}%` }} />
+    </span>
+  );
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs: readonly (readonly [T, string])[]; value: T; onChange: (t: T) => void; label: string }) {
+  return (
+    <div className="tabs" role="tablist" aria-label={label}>
+      {tabs.map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={value === k} className={`tab${value === k ? " is-active" : ""}`} onClick={() => onChange(k)}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (

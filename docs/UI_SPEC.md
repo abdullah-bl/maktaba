@@ -1,5 +1,7 @@
 # UI Spec — مكتبة (Maktaba)
 
+> **v2 (2026-12-20):** the information architecture in §6 is replaced by `docs/CONTRACT.md` §5 (data lake, no sign-in). Design direction, RTL rules, copy voice and states (§3–§5, §7–§8) still apply.
+
 Audience: the frontend builder. Read with `docs/CONTRACT.md` (every function and shape you consume) and
 `ARCHITECTURE.md` §0, §16, §17. The taste skill is applied as described in §8.
 

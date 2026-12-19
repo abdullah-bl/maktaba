@@ -14,26 +14,29 @@ Do not rewrite these documents. Anything marked **VERIFY** is an assumption abou
 
 ---
 
-## 0. What we are building
+## 0. What we are building (v2, 2026-12-20)
 
-A shared digital library ("مكتبة"). People drop files into it — upload, a watched folder, a URL, a pasted
-note, or through MCP. The app parses them with **Docling v2**, embeds them with **several models**
-(EmbeddingGemma is mandatory), and provides:
+> v2 supersedes v1. `docs/CONTRACT.md` (v2) and `docs/DATA_LAKE_PLAN.md` are authoritative; sections below
+> that describe documents, Ask, reports, accounts or watched folders are v1 history.
 
-1. **Search** — Arabic-first hybrid retrieval (multi-model dense + lexical + rerank) with highlights and citations.
-2. **Ask** — agentic Q&A over the library: tool loop, visible steps, inline citations `[R#]`, full history.
-3. **Reports** — multi-step grounded research reports with sources, exportable.
-4. **Graph** — how documents are linked: semantic similarity, citations, shared entities, manual links.
-5. **MCP server** — agents use the library as tools. MCP is a first-class surface, sharing code paths with the UI.
-6. **History** — recent searches, conversations, reports, opened documents; everything is resumable.
+A **local, Arabic-first data lake for AI agents**. The user declares sources (folders, uploads, URLs, REST
+APIs, SQLite, PostgreSQL). Maktaba syncs them on a schedule, infers each dataset's schema, embeds text
+incrementally (EmbeddingGemma + BGE-M3, Qwen3 reranker), classifies records against a taxonomy, and links
+datasets (field-value overlap, shared entities, semantic similarity). The web app shows the shape of the data:
+sources, datasets, links, labels, sync health. Agents use it over **MCP** (`/mcp`, plus a stdio bridge) to
+describe, search, query, read and follow links. No chat, reports or summaries inside Maktaba: agents do that.
 
-Principles, in priority order:
+Principles:
 
-- **Arabic quality first.** Every retrieval and UX decision is judged on Arabic (MSA, Saudi context), then mixed ar/en, then English.
-- **Local-first.** Everything runs on this machine. No cloud calls unless the user adds a provider.
-- **Grounded.** Answers and reports cite `[R#]` refs that map to real chunks. No evidence → say so. Never invent.
-- **Minimal, calm UI.** A quiet reading product. RTL Arabic by default.
-- **MCP-first.** Every capability an agent needs is an MCP tool using the same handlers as the UI.
+- **Local only, no accounts.** The server binds to 127.0.0.1; access is the machine. Secrets stay in `.env.local`.
+- **Arabic quality first** in normalization, search and copy. RTL UI.
+- **Incremental.** Content hashes decide what to re-embed; every sync is logged.
+- **Grounded.** Agents cite `[record:<id>]`; the lake never invents data.
+- **MCP-first.** MCP tools call the same `onebase/lib/*` code as the UI.
+
+Backend modules (v2): `sources.ts`, `sync.ts`, `process.ts`, `datasets.ts`, `records.ts`, `files.ts`,
+`labels.ts`, `lake.ts`, `search.ts`, `links.ts`, `settings.ts`, `system.ts`, `http.ts` (MCP),
+`lib/connectors/*`, `lib/infer.ts`, `lib/linking.ts`, `lib/where.ts`, `lib/mcp.ts`.
 
 ---
 
