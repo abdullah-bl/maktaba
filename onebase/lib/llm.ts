@@ -144,9 +144,13 @@ async function chatOnce(provider: LlmProvider, p: ChatParams): Promise<ChatResul
     let detail = "";
     let errCode = "";
     try {
-      const j = (await res.json()) as { error?: { message?: string; code?: string; type?: string } };
-      detail = j?.error?.message ?? "";
-      errCode = j?.error?.code ?? j?.error?.type ?? "";
+      // OpenAI-style servers send { error: { message } }; LM Studio sends { error: "…" }.
+      const j = (await res.json()) as { error?: string | { message?: string; code?: string; type?: string } };
+      if (typeof j?.error === "string") detail = j.error;
+      else {
+        detail = j?.error?.message ?? "";
+        errCode = j?.error?.code ?? j?.error?.type ?? "";
+      }
     } catch {
       /* ignore */
     }
@@ -273,6 +277,13 @@ export async function chat(provider: LlmProvider, p: ChatParams): Promise<ChatRe
     } catch (e) {
       if (!(e instanceof LLMError)) throw e;
       last = e;
+      // Some servers (LM Studio) reject response_format json_object: ask again in plain text,
+      // the JSON is still parsed loosely by chatJson.
+      if (p.json && e.code === "bad_request" && /response_format/i.test(e.message)) {
+        p = { ...p, json: false };
+        i--;
+        continue;
+      }
       if (!RETRYABLE.has(e.code) || i === attempts - 1) throw e;
       await new Promise<void>((resolve, reject) => {
         const t = setTimeout(resolve, 1000 * (i + 1));

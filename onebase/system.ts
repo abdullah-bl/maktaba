@@ -1,63 +1,44 @@
-// Health: worker, language model, counts and queue. `health` checks live; a cron caches the
-// result every minute so `status` (a query) can show it without waiting on the network.
-import { getAuthUserId } from "onebase/server";
+// Health and status (CONTRACT §3 system:status). A cron checks the worker and the LLM every minute
+// and caches the result, so `status` (a query) never waits on the network.
+import { resolve } from "node:path";
 import { v } from "onebase/values";
 import { internal } from "./_generated/api";
-import { action, type ActionCtx, internalAction, internalMutation, internalQuery, query } from "./_generated/server";
-import { requireUser, unauthenticated } from "./lib/access";
+import { action, type ActionCtx, internalAction, internalMutation, query, type QueryCtx } from "./_generated/server";
+import { appPort, envProviders } from "./lib/env";
 import { findProvider, probeProvider } from "./lib/llm";
-import type { Health, Settings } from "./lib/types";
+import type { Settings } from "./lib/types";
 import { workerHealth } from "./lib/workerClient";
 
-export const counts = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const docs = (await ctx.db.query("documents").collect()).filter((d) => !d.deletedAt);
-    let chunks = 0;
-    for (const d of docs) chunks += d.chunkCount;
-    return {
-      counts: {
-        documents: docs.length,
-        ready: docs.filter((d) => d.status === "ready").length,
-        processing: docs.filter((d) => d.status !== "ready" && d.status !== "error").length,
-        failed: docs.filter((d) => d.status === "error").length,
-        chunks,
-        conversations: (await ctx.db.query("conversations").collect()).length,
-        reports: (await ctx.db.query("reports").collect()).length,
-      },
-      queue: {
-        pending: docs.filter((d) => d.status === "queued").length,
-        running: docs.filter((d) => d.status === "parsing" || d.status === "chunking" || d.status === "embedding").length,
-      },
-    };
-  },
-});
+export const VERSION = "2.0.0";
+
+type Health = { worker: { ok: boolean; models: string[]; error: string | null }; llm: { ok: boolean; model: string | null; error: string | null }; checkedAt: number };
 
 async function check(ctx: Pick<ActionCtx, "runQuery">): Promise<Health> {
   const settings: Settings = await ctx.runQuery(internal.settings.load, {});
-  const provider = findProvider(settings.llmProviders, settings.llmModel);
-  const [worker, llm, c] = await Promise.all([
-    workerHealth(),
-    provider ? probeProvider(provider) : Promise.resolve({ ok: false, ms: 0, error: "no provider" }),
-    ctx.runQuery(internal.system.counts, {}),
-  ]);
-  return { ok: worker.ok && llm.ok, worker, llm: { ok: llm.ok, model: settings.llmModel || null, ms: llm.ms }, ...c };
+  const providers = envProviders();
+  const provider = (settings.llmModel && findProvider(providers, settings.llmModel)) || providers[0] || null;
+  const [w, l] = await Promise.all([workerHealth(), provider ? probeProvider(provider) : Promise.resolve({ ok: false, ms: 0, error: "no LLM provider configured (LLM_PROVIDERS)" })]);
+  return {
+    worker: { ok: w.ok, models: Object.entries(w.models).filter(([, loaded]) => loaded).map(([m]) => m), error: w.ok ? null : "the model worker is unreachable" },
+    llm: { ok: l.ok, model: settings.llmModel, error: l.error },
+    checkedAt: Date.now(),
+  };
 }
-
-export const health = action({
-  args: {},
-  handler: async (ctx): Promise<Health> => {
-    if (!(await getAuthUserId(ctx))) unauthenticated();
-    const h = await check(ctx);
-    await ctx.runMutation(internal.system.cache, { health: h });
-    return h;
-  },
-});
 
 export const refresh = internalAction({
   args: {},
   handler: async (ctx) => {
     await ctx.runMutation(internal.system.cache, { health: await check(ctx) });
+  },
+});
+
+/** Check now (the UI's "refresh" button); `status` picks it up. */
+export const checkNow = action({
+  args: {},
+  handler: async (ctx) => {
+    const h = await check(ctx);
+    await ctx.runMutation(internal.system.cache, { health: h });
+    return h;
   },
 });
 
@@ -70,12 +51,40 @@ export const cache = internalMutation({
   },
 });
 
+async function queueCounts(ctx: QueryCtx, name: "sync" | "process") {
+  const q = ctx.components[name];
+  const count = async (state: "pending" | "running") => {
+    let n = 0;
+    let cursor: string | null = null;
+    for (let i = 0; i < 20; i++) {
+      const page: { page: unknown[]; isDone: boolean; continueCursor: string } = await q.list({ state, paginationOpts: { numItems: 500, cursor } });
+      n += page.page.length;
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    return n;
+  };
+  return { pending: await count("pending"), running: await count("running") };
+}
+
+export function mcpInfo() {
+  const url = `http://127.0.0.1:${appPort()}/mcp`;
+  const script = resolve(process.cwd(), "scripts/mcp-stdio.ts");
+  return { url, stdio: `bun ${script}` };
+}
+
 export const status = query({
   args: {},
   handler: async (ctx) => {
-    await requireUser(ctx);
     const row = await ctx.db.query("systemState").withIndex("by_key", (q) => q.eq("key", "health")).first();
-    const folders = await ctx.db.query("watchedFolders").collect();
-    return { health: (row?.value as Health | undefined) ?? null, watchedFolders: folders.length, watchedFolderPaths: folders.map((f) => f.path) };
+    const h = (row?.value as Health | undefined) ?? null;
+    return {
+      worker: h?.worker ?? { ok: false, models: [], error: "not checked yet" },
+      llm: h?.llm ?? { ok: false, model: null, error: "not checked yet" },
+      queues: { sync: await queueCounts(ctx, "sync"), process: await queueCounts(ctx, "process") },
+      mcp: mcpInfo(),
+      version: VERSION,
+      checkedAt: h?.checkedAt ?? null,
+    };
   },
 });

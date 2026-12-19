@@ -1,166 +1,152 @@
-// Links between documents (AGENT_LAYER §3): manual ones the user makes, semantic ones computed
-// after ingest. Semantic: up to 12 chunks of the document, each searched in the first active
-// embedding model's index; another document's score is the mean of its best 3 chunk matches
-// (cosine), kept above `linksMinSemantic`, top 8. `why` names the best matching section pair.
+// Dataset links (CONTRACT §1 Relationships): the rollup behind the data map.
+// - field: value overlap between columns (orders.customer_id ⊂ customers.id), FK side → key side
+// - entity: datasets that share category values (same field, same normalised value)
+// - semantic: record-level semantic links between two datasets, counted
 import { v } from "onebase/values";
 import { internal } from "./_generated/api";
-import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, mutation } from "./_generated/server";
-import { requireUser, visibleDoc } from "./lib/access";
-import { isEmbeddingModel, MODEL_FIELDS } from "./lib/env";
-import { badRequest, forbidden, notFound, type Settings } from "./lib/types";
+import type { Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { type ColumnSet, fieldLinks, type LinkRow } from "./lib/linking";
 
-const SAMPLE = 12;
-const KEEP = 8;
+const VALUE_SAMPLE = 5000;
 
-export const create = mutation({
-  args: { docIdA: v.id("documents"), docIdB: v.id("documents"), note: v.optional(v.string()) },
-  handler: async (ctx, { docIdA, docIdB, note }) => {
-    const user = await requireUser(ctx);
-    if (docIdA === docIdB) badRequest("لا يمكن ربط المستند بنفسه.");
-    const a = await visibleDoc(ctx, user, docIdA);
-    const b = await visibleDoc(ctx, user, docIdB);
-    const existing = await ctx.db.query("links").withIndex("by_pair", (q) => q.eq("fromId", a._id).eq("toId", b._id).eq("kind", "manual")).first();
-    if (existing) return { id: existing._id };
-    const id = await ctx.db.insert("links", {
-      fromId: a._id, toId: b._id, kind: "manual", score: 1,
-      why: note?.trim() || `ربطه ${user.name ?? "مستخدم"} يدويًا.`, note: note?.trim() || undefined, createdById: user._id, createdAt: Date.now(),
-    });
-    return { id };
-  },
-});
-
-export const remove = mutation({
-  args: { id: v.id("links") },
-  handler: async (ctx, { id }) => {
-    const user = await requireUser(ctx);
-    const l = await ctx.db.get(id);
-    if (!l) notFound("الرابط غير موجود.");
-    await visibleDoc(ctx, user, l.fromId);
-    await visibleDoc(ctx, user, l.toId);
-    if (l.kind === "manual" && l.createdById !== user._id && user.role !== "owner") forbidden();
-    await ctx.db.delete(id);
-  },
-});
-
-export const setLinkStatus = internalMutation({
-  args: { docId: v.id("documents"), linkStatus: v.union(v.literal("done"), v.literal("error"), v.literal("running")) },
-  handler: async (ctx, { docId, linkStatus }) => {
-    await ctx.db.patch(docId, { linkStatus });
-  },
-});
-
-/** The document's first chunks that have a vector for `field`, with those vectors. */
-export const sample = internalQuery({
-  args: { docId: v.id("documents"), field: v.string() },
-  handler: async (ctx, { docId, field }) => {
-    const out: { id: Id<"chunks">; sectionPath: string | null; vector: number[] }[] = [];
-    for (const c of await ctx.db.query("chunks").withIndex("by_doc", (q) => q.eq("docId", docId)).collect()) {
-      const vec = (c as Record<string, unknown>)[field];
-      if (c.kind === "heading" || !Array.isArray(vec)) continue;
-      out.push({ id: c._id, sectionPath: c.sectionPath ?? null, vector: vec as number[] });
+export const columnValues = internalQuery({
+  args: { datasetId: v.id("datasets") },
+  handler: async (ctx, { datasetId }): Promise<ColumnSet | null> => {
+    const d = await ctx.db.get(datasetId);
+    if (!d || d.kind !== "table" || !d.schema.length) return null;
+    const cols = d.schema.filter((f) => f.type === "string" || f.type === "number");
+    const values: Record<string, string[]> = {};
+    const sets = new Map(cols.map((c) => [c.name, new Set<string>()]));
+    let n = 0;
+    for await (const r of ctx.db.query("records").withIndex("by_dataset", (q) => q.eq("datasetId", datasetId))) {
+      if (r.removedAt) continue;
+      if (++n > VALUE_SAMPLE) break;
+      for (const c of cols) {
+        const x = r.fields[c.name];
+        if (x === null || x === undefined || x === "" || typeof x === "object") continue;
+        sets.get(c.name)!.add(String(x).trim());
+      }
     }
-    if (out.length <= SAMPLE) return out;
-    const step = out.length / SAMPLE; // spread over the whole document, not just its start
-    return Array.from({ length: SAMPLE }, (_, i) => out[Math.floor(i * step)]!);
+    for (const [k, s] of sets) values[k] = [...s];
+    return { datasetId, key: d.key, name: d.name, rows: Math.min(n, VALUE_SAMPLE), fields: cols.map((c) => ({ name: c.name, role: c.role, type: c.type })), values };
   },
 });
 
-export const chunkInfo = internalQuery({
-  args: { ids: v.array(v.id("chunks")) },
-  handler: async (ctx, { ids }) => {
-    const out: Record<string, { docId: Id<"documents">; sectionPath: string | null }> = {};
-    for (const id of ids) {
-      const c = await ctx.db.get(id);
-      if (c) out[id] = { docId: c.docId, sectionPath: c.sectionPath ?? null };
+export const tableDatasets = internalQuery({
+  args: {},
+  handler: async (ctx) => (await ctx.db.query("datasets").collect()).filter((d) => d.kind === "table").map((d) => d._id),
+});
+
+export const sourceDatasets = internalQuery({
+  args: { sourceId: v.id("sources") },
+  handler: async (ctx, { sourceId }) => (await ctx.db.query("datasets").withIndex("by_source", (q) => q.eq("sourceId", sourceId)).collect()).map((d) => d._id),
+});
+
+/** Datasets sharing entities with this one: { otherDatasetId → shared entity count }. */
+export const entityOverlap = internalQuery({
+  args: { datasetId: v.id("datasets") },
+  handler: async (ctx, { datasetId }) => {
+    const mine = new Set<string>();
+    for await (const re of ctx.db.query("recordEntities").withIndex("by_dataset", (q) => q.eq("datasetId", datasetId))) mine.add(re.entityId);
+    const shared = new Map<string, Set<string>>();
+    for (const entityId of mine) {
+      for (const re of await ctx.db.query("recordEntities").withIndex("by_entity", (q) => q.eq("entityId", entityId as Id<"entities">)).take(2000)) {
+        if (re.datasetId === datasetId) continue;
+        if (!shared.has(re.datasetId)) shared.set(re.datasetId, new Set());
+        shared.get(re.datasetId)!.add(entityId);
+      }
     }
-    return out;
+    return { total: mine.size, others: [...shared.entries()].map(([id, s]) => ({ datasetId: id as Id<"datasets">, count: s.size })) };
   },
 });
 
-export const replaceSemantic = internalMutation({
-  args: { docId: v.id("documents"), links: v.array(v.object({ toId: v.id("documents"), score: v.number(), why: v.string() })) },
-  handler: async (ctx, { docId, links }) => {
-    for (const l of await ctx.db.query("links").withIndex("by_from", (q) => q.eq("fromId", docId)).collect()) {
-      if (l.kind === "semantic") await ctx.db.delete(l._id);
-    }
+export const entityCount = internalQuery({
+  args: { datasetId: v.id("datasets") },
+  handler: async (ctx, { datasetId }) => {
+    const s = new Set<string>();
+    for await (const re of ctx.db.query("recordEntities").withIndex("by_dataset", (q) => q.eq("datasetId", datasetId))) s.add(re.entityId);
+    return s.size;
+  },
+});
+
+/** Semantic record links between this dataset and others, both directions. */
+export const semanticOverlap = internalQuery({
+  args: { datasetId: v.id("datasets") },
+  handler: async (ctx, { datasetId }) => {
+    const acc = new Map<string, { count: number; sum: number }>();
+    const add = (other: string | undefined, score: number) => {
+      if (!other || other === datasetId) return;
+      const a = acc.get(other) ?? { count: 0, sum: 0 };
+      a.count++;
+      a.sum += score;
+      acc.set(other, a);
+    };
+    for await (const l of ctx.db.query("links").withIndex("by_fromDataset", (q) => q.eq("fromDatasetId", datasetId).eq("kind", "semantic"))) add(l.toDatasetId, l.score);
+    for await (const l of ctx.db.query("links").withIndex("by_toDataset", (q) => q.eq("toDatasetId", datasetId).eq("kind", "semantic"))) add(l.fromDatasetId, l.score);
+    return [...acc.entries()].map(([id, a]) => ({ datasetId: id as Id<"datasets">, count: a.count, score: Math.round((a.sum / a.count) * 1000) / 1000 }));
+  },
+});
+
+const linkV = v.object({
+  fromDatasetId: v.id("datasets"),
+  toDatasetId: v.id("datasets"),
+  kind: v.union(v.literal("field"), v.literal("entity"), v.literal("semantic")),
+  fromField: v.union(v.string(), v.null()),
+  toField: v.union(v.string(), v.null()),
+  score: v.number(),
+  count: v.number(),
+});
+
+/** Replace every dataset link that touches `datasetId`. */
+export const replaceForDataset = internalMutation({
+  args: { datasetId: v.id("datasets"), links: v.array(linkV) },
+  handler: async (ctx, { datasetId, links }) => {
+    for (const l of await ctx.db.query("datasetLinks").withIndex("by_from", (q) => q.eq("fromDatasetId", datasetId)).collect()) await ctx.db.delete(l._id);
+    for (const l of await ctx.db.query("datasetLinks").withIndex("by_to", (q) => q.eq("toDatasetId", datasetId)).collect()) await ctx.db.delete(l._id);
+    const now = Date.now();
     for (const l of links) {
-      const other = await ctx.db.get(l.toId);
-      if (!other || other.deletedAt) continue;
-      // one semantic edge per pair: keep the stronger direction
-      const reverse = await ctx.db.query("links").withIndex("by_pair", (q) => q.eq("fromId", l.toId).eq("toId", docId).eq("kind", "semantic")).first();
-      if (reverse) {
-        if (reverse.score < l.score) await ctx.db.patch(reverse._id, { score: l.score, why: l.why });
-        continue;
-      }
-      await ctx.db.insert("links", { fromId: docId, toId: l.toId, kind: "semantic", score: l.score, why: l.why, createdAt: Date.now() });
+      if (!(await ctx.db.get(l.fromDatasetId)) || !(await ctx.db.get(l.toDatasetId))) continue;
+      await ctx.db.insert("datasetLinks", { ...l, updatedAt: now });
     }
-    await ctx.db.patch(docId, { linkStatus: "done" });
   },
 });
 
-export const computeSemantic = internalAction({
-  args: { docId: v.id("documents") },
-  handler: async (ctx, { docId }): Promise<void> => {
-    const settings: Settings = await ctx.runQuery(internal.settings.load, {});
-    const model = settings.activeEmbedModels.find(isEmbeddingModel);
-    if (!model) {
-      await ctx.runMutation(internal.links.setLinkStatus, { docId, linkStatus: "done" });
-      return;
-    }
-    const { field, index } = MODEL_FIELDS[model];
-    const mine = await ctx.runQuery(internal.links.sample, { docId, field });
-    const perDoc = new Map<string, { scores: number[]; best: number; why: [string | null, string | null] }>();
-    const hitIds = new Set<Id<"chunks">>();
-    const found: { from: string | null; hits: { _id: Id<"chunks">; _score: number }[] }[] = [];
-    for (const c of mine) {
-      const hits = (await ctx.vectorSearch("chunks", index as never, { vector: c.vector, limit: 24 })) as { _id: Id<"chunks">; _score: number }[];
-      hits.forEach((h) => hitIds.add(h._id));
-      found.push({ from: c.sectionPath, hits });
-    }
-    const info: Record<string, { docId: Id<"documents">; sectionPath: string | null }> = await ctx.runQuery(internal.links.chunkInfo, { ids: [...hitIds] });
-    for (const { from, hits } of found) {
-      const bestPerDoc = new Map<string, { score: number; section: string | null }>();
-      for (const h of hits) {
-        const i = info[h._id];
-        if (!i || i.docId === docId) continue;
-        const cur = bestPerDoc.get(i.docId);
-        if (!cur || h._score > cur.score) bestPerDoc.set(i.docId, { score: h._score, section: i.sectionPath });
-      }
-      for (const [other, b] of bestPerDoc) {
-        const acc = perDoc.get(other) ?? { scores: [], best: -1, why: [null, null] };
-        acc.scores.push(b.score);
-        if (b.score > acc.best) acc.best = b.score, acc.why = [from, b.section];
-        perDoc.set(other, acc);
+export const recomputeDataset = internalAction({
+  args: { datasetId: v.id("datasets") },
+  handler: async (ctx, { datasetId }) => {
+    const links: LinkRow[] = [];
+    // field links against every other table dataset, both directions
+    const me = await ctx.runQuery(internal.links.columnValues, { datasetId });
+    if (me) {
+      for (const otherId of await ctx.runQuery(internal.links.tableDatasets, {})) {
+        if (otherId === datasetId) continue;
+        const other = await ctx.runQuery(internal.links.columnValues, { datasetId: otherId });
+        if (!other) continue;
+        for (const l of [...fieldLinks(me, other), ...fieldLinks(other, me)]) links.push({ ...l, kind: "field" });
       }
     }
-    const ranked = [...perDoc.entries()]
-      .map(([other, a]) => {
-        const top = a.scores.sort((x, y) => y - x).slice(0, 3);
-        return { toId: other as Id<"documents">, score: Math.round((top.reduce((s, x) => s + x, 0) / top.length) * 1000) / 1000, why: whyText(a.why) };
-      })
-      .filter((l) => l.score >= settings.linksMinSemantic)
-      .sort((x, y) => y.score - x.score)
-      .slice(0, KEEP);
-    await ctx.runMutation(internal.links.replaceSemantic, { docId, links: ranked });
+    // entity links
+    const ent = await ctx.runQuery(internal.links.entityOverlap, { datasetId });
+    for (const o of ent.others) {
+      const theirs = await ctx.runQuery(internal.links.entityCount, { datasetId: o.datasetId });
+      const score = Math.round((o.count / Math.max(1, Math.min(ent.total, theirs))) * 1000) / 1000;
+      links.push({ fromDatasetId: datasetId, toDatasetId: o.datasetId, kind: "entity", fromField: null, toField: null, score, count: o.count });
+    }
+    // semantic links
+    for (const o of await ctx.runQuery(internal.links.semanticOverlap, { datasetId })) {
+      links.push({ fromDatasetId: datasetId, toDatasetId: o.datasetId, kind: "semantic", fromField: null, toField: null, score: o.score, count: o.count });
+    }
+    await ctx.runMutation(internal.links.replaceForDataset, { datasetId, links });
+    return links.length;
   },
 });
 
-function whyText([a, b]: [string | null, string | null]): string {
-  const last = (p: string | null) => p?.split(" › ").pop()?.trim() || null;
-  const x = last(a);
-  const y = last(b);
-  if (x && y) return `يتقارب «${x}» مع «${y}».`;
-  if (x || y) return `يتقارب المحتوى حول «${x ?? y}».`;
-  return "يتقارب المحتوى في الموضوع العام.";
-}
-
-/** Links of a document the user may see, both directions (graph, agent, MCP). */
-export const ofDoc = internalQuery({
-  args: { docId: v.id("documents") },
-  handler: async (ctx, { docId }): Promise<Doc<"links">[]> => {
-    const from = await ctx.db.query("links").withIndex("by_from", (q) => q.eq("fromId", docId)).collect();
-    const to = await ctx.db.query("links").withIndex("by_to", (q) => q.eq("toId", docId)).collect();
-    return [...from, ...to];
+export const recomputeSource = internalAction({
+  args: { sourceId: v.id("sources") },
+  handler: async (ctx, { sourceId }) => {
+    let n = 0;
+    for (const id of await ctx.runQuery(internal.links.sourceDatasets, { sourceId })) n += await ctx.runAction(internal.links.recomputeDataset, { datasetId: id });
+    return n;
   },
 });

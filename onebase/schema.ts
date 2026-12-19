@@ -1,152 +1,147 @@
+// Maktaba v2: a local data lake (docs/CONTRACT.md §1).
+// NOTE: onebase `.index()` is never unique, so every "unique in practice" key below is enforced
+// by the mutation that writes it (check-then-write; mutations are serialised).
 import { defineSchema, defineTable } from "onebase/server";
 import { v } from "onebase/values";
 
-// NOTE: onebase 0.3.1 `.index()` is always non-unique (src/schema.ts IndexDef has no
-// uniqueness flag), so every "unique" key of docs/CONTRACT.md §1 is enforced in the
-// owning mutation (check-then-write; mutations are serialised). See docs/DECISIONS.md.
+const sourceKind = v.union(
+  v.literal("folder"),
+  v.literal("upload"),
+  v.literal("url"),
+  v.literal("rest_api"),
+  v.literal("sqlite"),
+  v.literal("postgres"),
+);
 
+const role = v.union(v.literal("id"), v.literal("title"), v.literal("text"), v.literal("date"), v.literal("category"), v.null());
+
+const field = v.object({
+  name: v.string(),
+  type: v.union(v.literal("string"), v.literal("text"), v.literal("number"), v.literal("boolean"), v.literal("date"), v.literal("json")),
+  nullable: v.boolean(),
+  distinctCount: v.union(v.number(), v.null()),
+  samples: v.array(v.string()),
+  role,
+});
+
+const counts = v.object({
+  seen: v.number(),
+  added: v.number(),
+  updated: v.number(),
+  unchanged: v.number(),
+  removed: v.number(),
+  failed: v.number(),
+});
 
 export default defineSchema({
-  // The users table built-in sign-in needs, plus Maktaba's role.
-  users: defineTable({
-    name: v.optional(v.string()),
-    email: v.optional(v.string()),
-    image: v.optional(v.string()),
-    emailVerificationTime: v.optional(v.number()),
-    // The first account is the owner; everyone after it is a member.
-    role: v.optional(v.union(v.literal("owner"), v.literal("member"))),
-  })
-    .index("email", ["email"])
-    .index("by_role", ["role"]),
-
-  documents: defineTable({
-    ownerId: v.id("users"),
-    ownerName: v.string(),
-    title: v.string(),
-    sourceKind: v.union(
-      v.literal("file"),
-      v.literal("folder"),
-      v.literal("url"),
-      v.literal("text"),
-      v.literal("mcp"),
-    ),
-    filename: v.optional(v.string()),
-    mimeType: v.optional(v.string()),
-    kind: v.string(),
-    language: v.optional(v.string()),
-    arRatio: v.optional(v.number()),
-    pageCount: v.optional(v.number()),
-    wordCount: v.optional(v.number()),
-    chunkCount: v.number(),
-    linkCount: v.number(),
-    // queued → parsing → chunking → embedding → ready | error
-    status: v.union(
-      v.literal("queued"),
-      v.literal("parsing"),
-      v.literal("chunking"),
-      v.literal("embedding"),
-      v.literal("ready"),
-      v.literal("error"),
-    ),
-    error: v.optional(v.string()),
-    errorKind: v.optional(v.string()),
-    duplicateOf: v.optional(v.id("documents")),
-    url: v.optional(v.string()),
-    sha256: v.optional(v.string()),
-    storageId: v.optional(v.id("_storage")),
-    collectionId: v.optional(v.id("collections")),
-    collectionName: v.optional(v.string()),
-    visibility: v.union(v.literal("shared"), v.literal("private")),
-    tags: v.array(v.string()),
-    summary: v.optional(v.string()),
-    keyPoints: v.array(v.string()),
-    keywords: v.array(v.string()),
-    questions: v.array(v.string()),
-    authors: v.array(v.string()),
-    folderPath: v.optional(v.string()),
-    folderMtime: v.optional(v.number()),
-    folderSize: v.optional(v.number()),
-    folderState: v.optional(
-      v.union(v.literal("present"), v.literal("changed"), v.literal("removed")),
-    ),
-    enrichStatus: v.union(
-      v.literal("pending"),
-      v.literal("running"),
-      v.literal("done"),
-      v.literal("skipped"),
-      v.literal("error"),
-    ),
-    linkStatus: v.union(
-      v.literal("pending"),
-      v.literal("running"),
-      v.literal("done"),
-      v.literal("error"),
-    ),
-    cardStorageId: v.optional(v.id("_storage")),
-    warnings: v.array(v.string()),
+  sources: defineTable({
+    name: v.string(),
+    kind: sourceKind,
+    config: v.any(),
+    secretRef: v.union(v.string(), v.null()),
+    schedule: v.union(v.object({ everyMinutes: v.number() }), v.null()),
+    enabled: v.boolean(),
+    status: v.union(v.literal("idle"), v.literal("syncing"), v.literal("error")),
+    lastSyncAt: v.union(v.number(), v.null()),
+    lastError: v.union(v.string(), v.null()),
+    currentRunId: v.optional(v.union(v.id("syncRuns"), v.null())),
     createdAt: v.number(),
     updatedAt: v.number(),
-    indexedAt: v.optional(v.number()),
-    lastOpenedAt: v.optional(v.number()),
-    openedCount: v.number(),
-    deletedAt: v.optional(v.number()),
-    // --- ingestion bookkeeping (not part of DocSummary) ---
-    queueItemId: v.optional(v.string()),
-    attempts: v.optional(v.number()),
-    nextAttemptAt: v.optional(v.number()),
-    parseJobId: v.optional(v.string()),
-    embedModels: v.array(v.string()),
   })
-    .index("by_collection", ["collectionId"])
+    .index("by_name", ["name"])
+    .index("by_createdAt", ["createdAt"]),
+
+  syncRuns: defineTable({
+    sourceId: v.id("sources"),
+    trigger: v.union(v.literal("schedule"), v.literal("manual"), v.literal("mcp")),
+    status: v.union(v.literal("running"), v.literal("ok"), v.literal("error"), v.literal("cancelled")),
+    startedAt: v.number(),
+    finishedAt: v.union(v.number(), v.null()),
+    counts,
+    error: v.union(v.string(), v.null()),
+    log: v.array(v.string()),
+    cancelRequested: v.optional(v.boolean()),
+    queueItemId: v.optional(v.string()),
+  })
+    .index("by_source", ["sourceId", "startedAt"])
+    .index("by_startedAt", ["startedAt"]),
+
+  datasets: defineTable({
+    sourceId: v.id("sources"),
+    key: v.string(),
+    name: v.string(),
+    description: v.union(v.string(), v.null()),
+    kind: v.union(v.literal("documents"), v.literal("table")),
+    schema: v.array(field),
+    mapping: v.object({
+      idField: v.union(v.string(), v.null()),
+      titleField: v.union(v.string(), v.null()),
+      textFields: v.array(v.string()),
+      dateField: v.union(v.string(), v.null()),
+    }),
+    embed: v.boolean(),
+    recordCount: v.number(),
+    embeddedCount: v.number(),
+    pendingCount: v.number(),
+    errorCount: v.number(),
+    chunkCount: v.optional(v.number()),
+    cursor: v.union(v.string(), v.null()),
+    lastSyncAt: v.union(v.number(), v.null()),
+    // user edits that survive re-inference
+    roleOverrides: v.optional(v.record(v.string(), role)),
+    mappingEdited: v.optional(v.boolean()),
+    nameEdited: v.optional(v.boolean()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_source", ["sourceId", "key"]),
+
+  records: defineTable({
+    datasetId: v.id("datasets"),
+    sourceId: v.id("sources"),
+    externalId: v.string(),
+    contentHash: v.string(),
+    title: v.string(),
+    fields: v.record(v.string(), v.any()),
+    text: v.string(),
+    date: v.union(v.number(), v.null()),
+    status: v.union(v.literal("pending"), v.literal("processing"), v.literal("ready"), v.literal("error"), v.literal("skipped")),
+    stage: v.union(v.string(), v.null()),
+    error: v.union(v.string(), v.null()),
+    chunkCount: v.number(),
+    storageId: v.union(v.id("_storage"), v.null()),
+    mimeType: v.union(v.string(), v.null()),
+    filename: v.union(v.string(), v.null()),
+    pageCount: v.union(v.number(), v.null()),
+    language: v.union(v.literal("ar"), v.literal("en"), v.literal("mixed"), v.null()),
+    removedAt: v.union(v.number(), v.null()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    indexedAt: v.union(v.number(), v.null()),
+    // processing bookkeeping (not part of RecordSummary)
+    indexedHash: v.optional(v.union(v.string(), v.null())),
+    embedded: v.optional(v.boolean()),
+    attempts: v.optional(v.number()),
+  })
+    .index("by_dataset_external", ["datasetId", "externalId"])
+    .index("by_dataset", ["datasetId", "updatedAt"])
+    .index("by_source", ["sourceId"])
     .index("by_status", ["status"])
-    .index("by_owner", ["ownerId"])
-    .index("by_createdAt", ["createdAt"])
-    .index("by_sha256", ["sha256"])
-    .index("by_url", ["url"])
-    .index("by_folderPath", ["folderPath"])
-    .index("by_owner_created", ["ownerId", "createdAt"]),
+    .index("by_contentHash", ["contentHash"]),
 
   bodies: defineTable({
-    docId: v.id("documents"),
+    recordId: v.id("records"),
     markdown: v.string(),
-    meta: v.optional(v.any()),
-    figures: v.array(
-      v.object({
-        index: v.number(),
-        page: v.optional(v.number()),
-        caption: v.optional(v.string()),
-        storageId: v.optional(v.id("_storage")),
-      }),
-    ),
-    tables: v.array(
-      v.object({
-        index: v.number(),
-        page: v.optional(v.number()),
-        caption: v.optional(v.string()),
-        chunkOrdinal: v.optional(v.number()),
-      }),
-    ),
-  }).index("by_doc", ["docId"]),
+  }).index("by_record", ["recordId"]),
 
-  sections: defineTable({
-    docId: v.id("documents"),
-    ordinal: v.number(),
-    level: v.number(),
-    title: v.string(),
-    pageFrom: v.optional(v.number()),
-    pageTo: v.optional(v.number()),
-  }).index("by_doc", ["docId", "ordinal"]),
-
-  // One table, one optional vector field per embedding model: rows without a vector
-  // for a model are simply not in that model's index (examples/vector-search).
+  // One optional vector field per embedding model: rows without one are not in that index.
   chunks: defineTable({
-    docId: v.id("documents"),
+    recordId: v.id("records"),
+    datasetId: v.id("datasets"),
     ordinal: v.number(),
     text: v.string(),
     norm: v.string(),
     page: v.optional(v.number()),
     sectionPath: v.optional(v.string()),
-    sectionOrdinal: v.optional(v.number()),
     kind: v.string(),
     tokens: v.optional(v.number()),
     vEmbeddinggemma: v.optional(v.array(v.float64())),
@@ -154,143 +149,88 @@ export default defineSchema({
     vQwen3Emb: v.optional(v.array(v.float64())),
     vE5Small: v.optional(v.array(v.float64())),
   })
-    .index("by_doc", ["docId", "ordinal"])
-    .searchIndex("search_norm", { searchField: "norm", filterFields: ["docId"] })
-    .vectorIndex("by_embeddinggemma", { vectorField: "vEmbeddinggemma", dimensions: 768, filterFields: ["docId"] })
-    .vectorIndex("by_bge_m3", { vectorField: "vBgeM3", dimensions: 1024, filterFields: ["docId"] })
-    .vectorIndex("by_qwen3_emb", { vectorField: "vQwen3Emb", dimensions: 2560, filterFields: ["docId"] })
-    .vectorIndex("by_e5_small", { vectorField: "vE5Small", dimensions: 384, filterFields: ["docId"] }),
+    .index("by_record", ["recordId", "ordinal"])
+    .index("by_dataset", ["datasetId"])
+    .searchIndex("search_norm", { searchField: "norm", filterFields: ["datasetId", "recordId"] })
+    .vectorIndex("by_embeddinggemma", { vectorField: "vEmbeddinggemma", dimensions: 768, filterFields: ["datasetId", "recordId"] })
+    .vectorIndex("by_bge_m3", { vectorField: "vBgeM3", dimensions: 1024, filterFields: ["datasetId", "recordId"] })
+    .vectorIndex("by_qwen3_emb", { vectorField: "vQwen3Emb", dimensions: 2560, filterFields: ["datasetId", "recordId"] })
+    .vectorIndex("by_e5_small", { vectorField: "vE5Small", dimensions: 384, filterFields: ["datasetId", "recordId"] }),
+
+  labels: defineTable({
+    name: v.string(),
+    normName: v.string(),
+    parentId: v.union(v.id("labels"), v.null()),
+    description: v.union(v.string(), v.null()),
+    origin: v.union(v.literal("user"), v.literal("auto")),
+    createdAt: v.number(),
+    // embedding of name + description, per model, for classification
+    vectors: v.optional(v.record(v.string(), v.array(v.float64()))),
+    vectorText: v.optional(v.string()),
+  }).index("by_normName", ["normName"]),
+
+  recordLabels: defineTable({
+    recordId: v.id("records"),
+    datasetId: v.id("datasets"),
+    labelId: v.id("labels"),
+    score: v.number(),
+    origin: v.union(v.literal("auto"), v.literal("user")),
+    status: v.union(v.literal("suggested"), v.literal("accepted"), v.literal("rejected")),
+    createdAt: v.number(),
+  })
+    .index("by_record", ["recordId", "labelId"])
+    .index("by_label", ["labelId", "status"])
+    .index("by_dataset", ["datasetId", "labelId"]),
 
   entities: defineTable({
     name: v.string(),
     normName: v.string(),
     type: v.string(),
-    description: v.optional(v.string()),
-  }).index("by_normName", ["normName"]),
+  }).index("by_normName", ["normName", "type"]),
 
-  docEntities: defineTable({
-    docId: v.id("documents"),
+  recordEntities: defineTable({
+    recordId: v.id("records"),
+    datasetId: v.id("datasets"),
     entityId: v.id("entities"),
     weight: v.number(),
   })
-    .index("by_entity", ["entityId"])
-    .index("by_doc", ["docId"]),
+    .index("by_record", ["recordId"])
+    .index("by_entity", ["entityId", "datasetId"])
+    .index("by_dataset", ["datasetId"]),
 
   links: defineTable({
-    fromId: v.id("documents"),
-    toId: v.id("documents"),
-    kind: v.union(
-      v.literal("semantic"),
-      v.literal("cite"),
-      v.literal("entity"),
-      v.literal("manual"),
-    ),
+    fromId: v.id("records"),
+    toId: v.id("records"),
+    kind: v.union(v.literal("semantic"), v.literal("entity"), v.literal("field"), v.literal("manual")),
     score: v.number(),
-    why: v.optional(v.string()),
-    note: v.optional(v.string()),
-    createdById: v.optional(v.id("users")),
+    why: v.union(v.string(), v.null()),
     createdAt: v.number(),
+    fromDatasetId: v.optional(v.id("datasets")),
+    toDatasetId: v.optional(v.id("datasets")),
   })
-    .index("by_from", ["fromId"])
-    .index("by_to", ["toId"])
-    .index("by_pair", ["fromId", "toId", "kind"]),
+    .index("by_from", ["fromId", "kind"])
+    .index("by_to", ["toId", "kind"])
+    .index("by_fromDataset", ["fromDatasetId", "kind"])
+    .index("by_toDataset", ["toDatasetId", "kind"]),
 
-  collections: defineTable({
-    name: v.string(),
-    description: v.optional(v.string()),
-    ownerId: v.id("users"),
-    createdAt: v.number(),
-  })
-    .index("by_owner", ["ownerId"])
-    .index("by_createdAt", ["createdAt"]),
-
-  searches: defineTable({
-    ownerId: v.id("users"),
-    query: v.string(),
-    resultCount: v.number(),
-    latencyMs: v.number(),
-    createdAt: v.number(),
-  }).index("by_owner", ["ownerId", "createdAt"]),
-
-  conversations: defineTable({
-    ownerId: v.id("users"),
-    title: v.string(),
-    messageCount: v.number(),
-    lastMessageAt: v.number(),
-    createdAt: v.number(),
-  })
-    .index("by_owner", ["ownerId", "lastMessageAt"])
-    .index("by_owner_created", ["ownerId", "createdAt"]),
-
-  messages: defineTable({
-    conversationId: v.id("conversations"),
-    role: v.union(v.literal("user"), v.literal("assistant")),
-    content: v.string(),
-    status: v.union(
-      v.literal("running"),
-      v.literal("done"),
-      v.literal("error"),
-      v.literal("cancelled"),
-    ),
-    partial: v.optional(v.string()),
-    steps: v.optional(v.any()),
-    refs: v.optional(v.any()),
-    citations: v.optional(v.any()),
-    model: v.optional(v.string()),
-    toolCalls: v.optional(v.number()),
-    latencyMs: v.optional(v.number()),
-    error: v.optional(v.string()),
-    cancelRequested: v.optional(v.boolean()),
-    feedback: v.optional(v.number()),
-    createdAt: v.number(),
-  })
-    .index("by_conversation", ["conversationId", "createdAt"])
-    .index("by_createdAt", ["createdAt"]),
-
-  reports: defineTable({
-    ownerId: v.id("users"),
-    title: v.string(),
-    topic: v.string(),
-    scope: v.optional(v.any()),
-    status: v.union(
-      v.literal("queued"),
-      v.literal("running"),
-      v.literal("ready"),
-      v.literal("error"),
-      v.literal("cancelled"),
-    ),
-    stage: v.optional(v.string()),
-    stageDetail: v.optional(v.string()),
-    outline: v.optional(v.any()),
-    sectionsProgress: v.optional(v.any()),
-    contentMd: v.optional(v.string()),
-    sources: v.optional(v.any()),
-    related: v.optional(v.any()),
-    wordCount: v.optional(v.number()),
-    model: v.optional(v.string()),
-    error: v.optional(v.string()),
-    cancelRequested: v.optional(v.boolean()),
-    queueItemId: v.optional(v.string()),
-    createdAt: v.number(),
+  datasetLinks: defineTable({
+    fromDatasetId: v.id("datasets"),
+    toDatasetId: v.id("datasets"),
+    kind: v.union(v.literal("field"), v.literal("entity"), v.literal("semantic")),
+    fromField: v.union(v.string(), v.null()),
+    toField: v.union(v.string(), v.null()),
+    score: v.number(),
+    count: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_owner", ["ownerId", "createdAt"])
-    .index("by_createdAt", ["createdAt"]),
+    .index("by_from", ["fromDatasetId"])
+    .index("by_to", ["toDatasetId"]),
 
   settings: defineTable({
     key: v.string(),
     value: v.any(),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
-
-  watchedFolders: defineTable({
-    path: v.string(),
-    enabled: v.boolean(),
-    recursive: v.boolean(),
-    lastScanAt: v.optional(v.number()),
-    addedCount: v.number(),
-    updatedAt: v.number(),
-  }).index("by_path", ["path"]),
 
   systemState: defineTable({
     key: v.string(),

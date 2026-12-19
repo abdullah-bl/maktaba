@@ -5,9 +5,11 @@
   "scripts": {
     "codegen": "onebase codegen",
     "doctor": "onebase doctor",
-    "dev": "onebase dev",
-    "serve": "onebase serve",
+    "dev": "onebase dev --host 127.0.0.1",
+    "serve": "onebase serve --host 127.0.0.1",
+    "mcp": "bun scripts/mcp-stdio.ts",
     "test": "bun test",
+    "e2e": "bun tests/e2e/lake.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

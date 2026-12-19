@@ -1,7 +1,7 @@
 // Environment access. Everything reads process.env lazily (inside functions), never at
 // module load, because onebase loads .env.local itself and functions may be bundled.
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { LlmProvider, Settings } from "./types";
 
 export const MODELS = {
@@ -43,9 +43,6 @@ export function workerToken(): string {
 export function defaultLlmModel(): string {
   return envStr("LLM_DEFAULT_MODEL", "qwen/qwen4-35b-a3b");
 }
-export function defaultWatchedFolder(): string {
-  return resolve(resolveHome(envStr("DEFAULT_WATCHED_FOLDER", "~/Documents/مكتبة")));
-}
 
 /** Providers from LLM_PROVIDERS (JSON array). Malformed JSON -> []. */
 export function envProviders(): LlmProvider[] {
@@ -74,78 +71,49 @@ export function envProviders(): LlmProvider[] {
   }
 }
 
-/** Embedding models enabled until the owner changes them (CONTRACT §2 Settings). */
+/** Embedding models enabled until the user changes them. */
 export const DEFAULT_EMBED_MODELS: string[] = ["embeddinggemma", "bge-m3"];
 
 export function defaultSettings(): Settings {
-  const providers = envProviders();
   return {
-    activeEmbedModels: [...DEFAULT_EMBED_MODELS],
-    rerankerEnabled: true,
-    rerankerId: DEFAULT_RERANKER,
-    linksMinSemantic: 0.55,
-    llmProviderId: providers[0]?.id ?? "",
-    llmModel: envStr("LLM_DEFAULT_MODEL", "qwen/qwen4-35b-a3b"),
-    llmProviders: providers,
-    signUpOpen: true,
-    allowPrivateUrls: false,
-    defaultCollectionId: null,
+    embeddingModels: [...DEFAULT_EMBED_MODELS],
+    rerank: true,
+    semanticLinkThreshold: 0.6,
+    labelThreshold: 0.5,
+    llmModel: envStr("LLM_DEFAULT_MODEL") || null,
   };
 }
 
-/** Merge a stored settings value on top of the env defaults. Unknown/invalid fields keep the default. */
+/** Merge a stored settings value on top of the env defaults. Invalid fields keep the default. */
 export function mergeSettings(stored: unknown): Settings {
   const d = defaultSettings();
   if (!stored || typeof stored !== "object") return d;
   const s = stored as Record<string, unknown>;
-  const bool = (v: unknown, fb: boolean) => (typeof v === "boolean" ? v : fb);
-  const str = (v: unknown, fb: string) => (typeof v === "string" ? v : fb);
-  const providers = Array.isArray(s.llmProviders) && s.llmProviders.length > 0 ? normalizeProviders(s.llmProviders) : d.llmProviders;
+  const num01 = (x: unknown, fb: number) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? x : fb);
   return {
-    activeEmbedModels: Array.isArray(s.activeEmbedModels)
-      ? (s.activeEmbedModels as unknown[]).filter((x): x is string => typeof x === "string" && isEmbeddingModel(x))
-      : d.activeEmbedModels,
-    rerankerEnabled: bool(s.rerankerEnabled, d.rerankerEnabled),
-    rerankerId: typeof s.rerankerId === "string" || s.rerankerId === null ? s.rerankerId : d.rerankerId,
-    linksMinSemantic: typeof s.linksMinSemantic === "number" && Number.isFinite(s.linksMinSemantic) ? s.linksMinSemantic : d.linksMinSemantic,
-    llmProviderId: str(s.llmProviderId, d.llmProviderId),
-    llmModel: str(s.llmModel, d.llmModel),
-    llmProviders: providers,
-    signUpOpen: bool(s.signUpOpen, d.signUpOpen),
-    allowPrivateUrls: bool(s.allowPrivateUrls, d.allowPrivateUrls),
-    defaultCollectionId: typeof s.defaultCollectionId === "string" && s.defaultCollectionId ? s.defaultCollectionId : null,
+    embeddingModels: Array.isArray(s.embeddingModels) ? (s.embeddingModels as unknown[]).filter((x): x is string => typeof x === "string" && isEmbeddingModel(x)) : d.embeddingModels,
+    rerank: typeof s.rerank === "boolean" ? s.rerank : d.rerank,
+    semanticLinkThreshold: num01(s.semanticLinkThreshold, d.semanticLinkThreshold),
+    labelThreshold: num01(s.labelThreshold, d.labelThreshold),
+    llmModel: typeof s.llmModel === "string" && s.llmModel ? s.llmModel : s.llmModel === null ? null : d.llmModel,
   };
 }
 
-/** Stored providers keep the env's key when the UI saved them without one (secrets stay in env). */
-function normalizeProviders(raw: unknown[]): LlmProvider[] {
-  const env = new Map(envProviders().map((p) => [p.id, p]));
-  const out: LlmProvider[] = [];
-  for (const raw_ of raw) {
-    if (!raw_ || typeof raw_ !== "object") continue;
-    const o = raw_ as Record<string, unknown>;
-    const id = str_(o.id);
-    const baseUrl = str_(o.baseUrl);
-    if (!id || !baseUrl) continue;
-    const envP = env.get(id);
-    const apiKey = str_(o.apiKey) || envP?.apiKey || "";
-    const models = Array.isArray(o.models)
-      ? (o.models as unknown[]).flatMap((m) => {
-          if (!m || typeof m !== "object") return [];
-          const mid = str_((m as Record<string, unknown>).id);
-          return mid ? [{ id: mid, label: str_((m as Record<string, unknown>).label) || mid }] : [];
-        })
-      : envP?.models ?? [];
-    out.push({ id, label: str_(o.label) || envP?.label || id, baseUrl, apiKey, models });
-  }
-  return out.length > 0 ? out : defaultSettings().llmProviders;
+/** Connector secrets: env var names that start with LAKE_SECRET_. Values never leave the server. */
+export const SECRET_PREFIX = "LAKE_SECRET_";
+export function isSecretRef(name: string): boolean {
+  return /^LAKE_SECRET_[A-Za-z0-9_]+$/.test(name);
+}
+export function secretNames(): string[] {
+  return Object.keys(process.env).filter((k) => isSecretRef(k) && !!String(process.env[k] ?? "").trim()).sort();
+}
+export function secretValue(name: string | null | undefined): string | null {
+  if (!name) return null;
+  if (!isSecretRef(name)) return null;
+  const v = process.env[name];
+  return v === undefined || v === "" ? null : String(v);
 }
 
-function str_(v: unknown): string {
-  return typeof v === "string" ? v.trim() : "";
-}
-
-/** Public form of a provider for someone who may not see keys: apiKey becomes "". */
-export function publicProvider(p: LlmProvider): LlmProvider {
-  return { ...p, apiKey: "" };
+export function appPort(): number {
+  return Number(envStr("PORT", "8791")) || 8791;
 }

@@ -3,7 +3,7 @@
 // - tools offered and no tool result yet → calls search_library with the user's question;
 // - after one search → calls read_document on the first docId it saw (if any), then answers;
 // - answers cite the refs it saw ([R1], [R2]) and one ref that doesn't exist ([R99]) to test validation;
-// - JSON mode → an enrichment card or a report plan, depending on the system prompt;
+// - JSON mode → a label taxonomy, an enrichment card or a report plan, depending on the system prompt;
 // - streaming when asked. GET /v1/models lists one chat and one embedding model.
 //   bun tests/fakes/fake-llm.ts [port=1235]
 const PORT = Number(process.argv[2] ?? process.env.FAKE_LLM_PORT ?? 1235);
@@ -50,6 +50,9 @@ Bun.serve({
     const toolResults = body.messages.filter((m) => m.role === "tool").map((m) => m.content ?? "");
 
     if (body.response_format || /JSON/.test(system)) {
+      if (/taxonomy/i.test(system)) {
+        return reply(body, { content: JSON.stringify({ labels: [{ name: "عملاء الرياض", description: "سجلات عملاء وطلبات من مدينة الرياض" }, { name: "طلبات ملغاة", description: "طلبات حالتها ملغى" }, { name: "منتجات التمور", description: "طلبات التمر السكري" }] }) });
+      }
       if (system.includes("بطاقات تعريف")) {
         return reply(body, { content: JSON.stringify({ summary: "خلاصة تجريبية للمستند من النموذج الوهمي.", keyPoints: ["نقطة أولى", "نقطة ثانية", "نقطة ثالثة"], keywords: ["تجربة", "مكتبة", "بحث", "وثيقة"], questions: ["ما موضوع المستند؟", "من كتبه؟", "متى كُتب؟"], authors: [] }) });
       }
